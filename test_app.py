@@ -7,7 +7,8 @@ import app
 
 people = [{"id": f"p{i}", "has_email": True} for i in range(8)]
 app.find_leads = lambda c, ind, t, page: people if page == 1 else []
-app.reveal_emails = lambda ps: [{"id": p["id"], "email": f"{p['id']}@Client.com", "email_status": "verified",
+revealed = []
+app.reveal_emails = lambda ps: revealed.extend(ps) or [{"id": p["id"], "email": f"{p['id']}@Client.com", "email_status": "verified",
                                  "first_name": "A", "last_name": p["id"], "organization": {"name": "Co"}} for p in ps]
 app.write_email = lambda lead, offer: ("hi", f"Hello {lead['last_name']}")
 outbox = []
@@ -31,6 +32,8 @@ app.db("INSERT INTO suppress VALUES('p1@client.com')")
 # preview: drafts only, nothing sent or stored
 app.run("uk", "retail", [], "offer", 3, preview=True, sleep=lambda s: None)
 assert len(app.STATE["previews"]) == 3 and not outbox and app.sent_today() == 0
+# a 3-email preview pays for 3 drafted + 1 suppressed (p1, only known after reveal), not 10
+assert len(revealed) == 4, len(revealed)
 
 # real run: daily cap of 5 stops it; suppressed p1 skipped; failed p3 recorded, not retried
 app.run("uk", "retail", [], "offer", 100, preview=False, sleep=lambda s: None)

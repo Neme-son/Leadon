@@ -174,8 +174,10 @@ def run(country, industry, titles, offer, target, preview, sleep=time.sleep):
                 log("No more new leads for these filters.")
                 break
             page += 1
-            for i in range(0, len(people), 10):
-                for lead in reveal_emails(people[i:i + 10]):
+            while people and done < target and not STATE["stop"]:
+                # reveal only what this run still needs: each revealed email costs an Apollo credit
+                batch, people = people[:min(10, target - done)], people[min(10, target - done):]
+                for lead in reveal_emails(batch):
                     if done >= target or STATE["stop"]:
                         break
                     email = lead["email"].lower()
