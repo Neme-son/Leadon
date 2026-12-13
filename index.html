@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leadon</title>
+<style>
+  :root { --ink:#1b1d21; --muted:#6b7078; --line:#e3e5e8; --bg:#f7f7f5; --accent:#1f5f4a; --warn:#a8461d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  form { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  input, textarea { font:inherit; color:var(--ink); padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .wide { grid-column: 1 / -1; }
+  .row { grid-column: 1 / -1; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { font:inherit; padding:9px 16px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.go { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .meter { margin-left:auto; color:var(--muted); font-variant-numeric: tabular-nums; }
+  .warn { color:var(--warn); font-size:13px; }
+  pre.log { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; height:180px; overflow:auto; font-size:12.5px; margin:0; white-space:pre-wrap; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:10px; }
+  .card .to { color:var(--muted); font-size:13px; }
+  .card pre { white-space:pre-wrap; font:inherit; margin:8px 0 0; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:13.5px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  tr.lead { cursor:pointer; }
+  tr.lead:hover { background:#fafaf8; }
+  .failed { color:var(--warn); }
+  details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  @media (max-width: 760px) { form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Leadon</h1>
+  <p class="sub">Pick who to reach, preview a few emails, then click Go. Replies arrive in your own inbox.</p>
+  <p id="setup" class="warn" hidden></p>
+
+  <form id="f">
+    <label>Country <input name="country" required placeholder="e.g. united kingdom"></label>
+    <label>Industry <input name="industry" placeholder="e.g. hospital &amp; health care" list="industries"></label>
+    <label>Job titles (optional, comma separated) <input name="titles" placeholder="default: owners, founders, C-level"></label>
+    <label class="wide">What you offer (Claude writes every email from this)
+      <textarea name="offer" rows="4" required placeholder="Who you are, what you sell, who it helps, one proof point (a result or client), and what you want them to do next (e.g. a 15-minute call)."></textarea>
+    </label>
+    <label>How many to send now <input name="count" type="number" min="1" value="100"></label>
+    <div class="row">
+      <button type="button" id="preview">Preview 3 emails</button>
+      <button type="submit" class="go" id="go">Go</button>
+      <button type="button" id="stop">Stop</button>
+      <span class="meter" id="meter"></span>
+    </div>
+  </form>
+  <datalist id="industries">
+    <option>information technology &amp; services</option><option>computer software</option>
+    <option>marketing &amp; advertising</option><option>real estate</option><option>hospital &amp; health care</option>
+    <option>financial services</option><option>construction</option><option>logistics &amp; supply chain</option>
+    <option>education management</option><option>retail</option><option>restaurants</option>
+    <option>management consulting</option><option>accounting</option><option>legal services</option>
+    <option>oil &amp; energy</option><option>telecommunications</option><option>hospitality</option>
+  </datalist>
+
+  <div id="previews"></div>
+
+  <h2>Activity</h2>
+  <pre class="log" id="log" aria-live="polite"></pre>
+
+  <h2>Contacted leads</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Status</th><th>When</th></tr></thead>
+    <tbody id="leads"></tbody>
+  </table>
+
+  <h2>Do-not-contact list</h2>
+  <details>
+    <summary>Add people who asked not to be emailed again</summary>
+    <p class="sub" style="margin:8px 0">Paste email addresses, one per line. They are skipped in every future run.</p>
+    <textarea id="supp" rows="3" style="width:100%"></textarea>
+    <p><button type="button" id="addSupp">Add to list</button> <span id="suppMsg" class="sub"></span></p>
+  </details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const post = (path, body) => fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})}).then(r => r.json());
+const form = () => Object.fromEntries(new FormData($("f")));
+const openRows = new Set();
+
+$("f").onsubmit = async e => {
+  e.preventDefault();
+  const f = form();
+  if (!confirm(`Send up to ${f.count} emails to people in ${f.country}${f.industry ? " / " + f.industry : ""}?\nThey go out over the next few hours.`)) return;
+  const r = await post("/api/go", f); if (r.error) alert(r.error); refresh();
+};
+$("preview").onclick = async () => {
+  if (!$("f").reportValidity()) return;
+  const r = await post("/api/preview", form()); if (r.error) alert(r.error); refresh();
+};
+$("stop").onclick = () => post("/api/stop").then(refresh);
+$("addSupp").onclick = async () => {
+  const r = await post("/api/suppress", {emails: $("supp").value});
+  $("suppMsg").textContent = `Added ${r.added}.`; $("supp").value = "";
+};
+
+async function refresh() {
+  const s = await fetch("/api/status").then(r => r.json());
+  const missing = Object.entries(s.configured).filter(([,v]) => !v).map(([k]) => k);
+  $("setup").hidden = !missing.length;
+  $("setup").textContent = missing.length ? "Missing in .env: " + missing.join(", ") : "";
+  $("go").disabled = $("preview").disabled = s.running;
+  $("stop").disabled = !s.running;
+  $("meter").textContent = `${s.running ? "Running · " : ""}Sent today: ${s.sent_today} / ${s.daily_limit}`;
+  const log = $("log"), atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent = s.log.join("\n"); if (atBottom) log.scrollTop = log.scrollHeight;
+  $("previews").innerHTML = s.previews.length ? "<h2>Preview (not sent)</h2>" + s.previews.map(p =>
+    `<div class="card"><div class="to">To: ${esc(p.to)}</div><strong>${esc(p.subject)}</strong><pre>${esc(p.body)}</pre></div>`).join("") : "";
+  $("leads").innerHTML = s.leads.map((l, i) => `
+    <tr class="lead" data-k="${esc(l.email)}"><td>${esc(l.first_name)} ${esc(l.last_name)}<br><span class="sub">${esc(l.title)}</span></td>
+    <td>${esc(l.company)}</td><td>${esc(l.email)}</td>
+    <td class="${l.status}">${esc(l.status)}${l.error ? "<br>" + esc(l.error) : ""}</td><td>${esc((l.sent_at||"").replace("T"," "))}</td></tr>
+    ${openRows.has(l.email) ? `<tr><td colspan="5"><strong>${esc(l.subject)}</strong><pre style="white-space:pre-wrap;font:inherit">${esc(l.body)}</pre></td></tr>` : ""}`).join("");
+}
+$("leads").onclick = e => { const tr = e.target.closest("tr.lead"); if (!tr) return;
+  const k = tr.dataset.k; openRows.has(k) ? openRows.delete(k) : openRows.add(k); refresh(); };
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>
