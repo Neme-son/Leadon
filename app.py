@@ -22,7 +22,8 @@ def load_env(path=HERE / ".env"):
         for line in path.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+                k = k.strip().removeprefix("export ").strip()  # accept shell-style `export KEY=value`
+                os.environ.setdefault(k, v.strip().strip("\"'"))
 
 
 load_env()

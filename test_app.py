@@ -5,6 +5,11 @@ os.environ.update(DB_PATH=os.path.join(tempfile.mkdtemp(), "t.db"), DAILY_LIMIT=
                   FROM_EMAIL="me@mydomain.com", FROM_NAME="Jay", SMTP_HOST="smtp.test", POSTAL_ADDRESS="1 Test St")
 import app
 
+envfile = app.Path(tempfile.mkdtemp()) / ".env"
+envfile.write_text('export T_A="one"\nT_B = two\n# T_C=no\n')
+app.load_env(envfile)
+assert os.environ["T_A"] == "one" and os.environ["T_B"] == "two" and "T_C" not in os.environ
+
 people = [{"id": f"p{i}", "has_email": True} for i in range(8)]
 app.find_leads = lambda c, ind, t, page: people if page == 1 else []
 revealed = []
